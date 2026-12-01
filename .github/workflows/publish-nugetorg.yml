@@ -10,6 +10,9 @@ on:
     types:
       - published    # Run the workflow when a new GitHub release is published
 
+permissions:
+  contents: read
+
 env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: 1
   DOTNET_NOLOGO: true
@@ -25,85 +28,72 @@ jobs:
     outputs:
       target_framework: ${{ steps.target_framework.outputs.target_framework }}
       dotnet_version: ${{ steps.target_framework.outputs.dotnet_version }}
+      package_version: ${{ steps.target_framework.outputs.package_version }}
     steps:
-    - uses: actions/checkout@v4
-
-    # Determine target framework based on branch or release version
-    - name: Determine Target Framework
+    # Determine package version and target framework from the git tag (or the branch on manual runs).
+    # Tag convention: v<major>.<minor>.<patch>[-prerelease]
+    #   v1.0.x  -> .NET 8  (net8 branch)
+    #   v1.1.x  -> .NET 9  (net9 branch)
+    #   v1.10.x -> .NET 10 (net10 / master)
+    - name: Determine Version and Target Framework
       id: target_framework
+      env:
+        # Passed through env (not inlined) to avoid script injection from tag/branch names
+        EVENT_NAME: ${{ github.event_name }}
+        RELEASE_TAG: ${{ github.event.release.tag_name }}
+        REF_NAME: ${{ github.ref_name }}
+        REF_TYPE: ${{ github.ref_type }}
       run: |
-        $branch = "${{ github.ref_name }}"
         $targetFramework = "net10.0"
         $dotnetVersion = "10.0.x"
+        $packageVersion = ""
 
-        # Check if it's a release event
-        if ("${{ github.event_name }}" -eq "release") {
-          $version = "${{ github.event.release.tag_name }}"
-          Write-Host "Release version: $version"
+        $tag = ""
+        if ($env:EVENT_NAME -eq "release") { $tag = $env:RELEASE_TAG }
+        elseif ($env:REF_TYPE -eq "tag") { $tag = $env:REF_NAME }
 
-          # Determine framework based on version pattern
-          if ($version -match "^v?1\.10\.") {
-            $targetFramework = "net10.0"
-            $dotnetVersion = "10.0.x"
-            Write-Host "Version 1.10.x detected - targeting .NET 10"
+        if ($tag) {
+          Write-Host "Tag: $tag"
+          if ($tag -notmatch '^v?(?<version>\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$') {
+            Write-Host "::error::Tag '$tag' is not a valid version (expected v<major>.<minor>.<patch>[-prerelease])."
+            exit 1
           }
-          elseif ($version -match "^v?1\.0\.") {
-            $targetFramework = "net8.0"
-            $dotnetVersion = "8.0.x"
-            Write-Host "Version 1.0.x detected - targeting .NET 8"
-          }
-          elseif ($version -match "^v?1\.1\.") {
-            $targetFramework = "net9.0"
-            $dotnetVersion = "9.0.101"
-            Write-Host "Version 1.1.x detected - targeting .NET 9"
-          }
+          $packageVersion = $Matches.version
+
+          if ($packageVersion -match '^1\.10\.') { $targetFramework = "net10.0"; $dotnetVersion = "10.0.x" }
+          elseif ($packageVersion -match '^1\.1\.') { $targetFramework = "net9.0"; $dotnetVersion = "9.0.x" }
+          elseif ($packageVersion -match '^1\.0\.') { $targetFramework = "net8.0"; $dotnetVersion = "8.0.x" }
+          else { Write-Host "::warning::No framework mapping for version $packageVersion, defaulting to $targetFramework." }
         }
         else {
-          # Get the branch that contains this tag/commit
-          Write-Host "Tag/Branch: $branch"
-          $branchName = git branch -r --contains HEAD | Select-String -Pattern "origin/(net\d+)" | ForEach-Object { $_.Matches.Groups[1].Value } | Select-Object -First 1
-
-          if (-not $branchName) {
-            # Fallback: check current branch
-            $branchName = git rev-parse --abbrev-ref HEAD
-          }
-
-          Write-Host "Detected branch: $branchName"
-
-          if ($branchName -eq "net8") {
-            $targetFramework = "net8.0"
-            $dotnetVersion = "8.0.x"
-            Write-Host "net8 branch detected - targeting .NET 8"
-          }
-          elseif ($branchName -eq "net9") {
-            $targetFramework = "net9.0"
-            $dotnetVersion = "9.0.101"
-            Write-Host "net9 branch detected - targeting .NET 9"
-          }
-          elseif ($branchName -eq "net10") {
-            $targetFramework = "net10.0"
-            $dotnetVersion = "10.0.x"
-            Write-Host "net10 branch detected - targeting .NET 10"
+          # Manual run: use the selected branch
+          Write-Host "Branch: $env:REF_NAME"
+          switch ($env:REF_NAME) {
+            "net8" { $targetFramework = "net8.0"; $dotnetVersion = "8.0.x" }
+            "net9" { $targetFramework = "net9.0"; $dotnetVersion = "9.0.x" }
+            default { $targetFramework = "net10.0"; $dotnetVersion = "10.0.x" }
           }
         }
 
+        Write-Host "Package Version: $(if ($packageVersion) { $packageVersion } else { '(from csproj)' })"
         Write-Host "Target Framework: $targetFramework"
         Write-Host "Dotnet Version: $dotnetVersion"
 
         "target_framework=$targetFramework" >> $env:GITHUB_OUTPUT
         "dotnet_version=$dotnetVersion" >> $env:GITHUB_OUTPUT
+        "package_version=$packageVersion" >> $env:GITHUB_OUTPUT
 
   create_nuget:
     needs: [ determine_framework ]
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
-        fetch-depth: 0 # Get all history to allow automatic versioning using MinVer
+        fetch-depth: 0 # Full history for SourceLink / reproducible builds metadata
 
     # Install the .NET SDK based on detected version
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: ${{ needs.determine_framework.outputs.dotnet_version }}
 
@@ -122,11 +112,28 @@ jobs:
         Write-Host "Updated content:"
         Get-Content $csprojPath | Select-String "TargetFramework"
 
-    # Create the NuGet package in the folder from the environment variable NuGetDirectory
-    - run: dotnet pack --configuration Release --output ${{ env.NuGetDirectory }}
+    # Create the NuGet package in the folder from the environment variable NuGetDirectory.
+    # When triggered by a tag/release, the tag defines the package version (csproj <Version> is only a fallback).
+    - name: Pack
+      env:
+        PACKAGE_VERSION: ${{ needs.determine_framework.outputs.package_version }}
+      run: |
+        $csprojVersion = ([xml](Get-Content "Compila.AspNetCore.Utils/Compila.AspNetCore.Utils.csproj")).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+
+        if ($env:PACKAGE_VERSION) {
+          if ($csprojVersion -ne $env:PACKAGE_VERSION) {
+            Write-Host "::warning::Tag version $env:PACKAGE_VERSION differs from csproj <Version> $csprojVersion. Packing $env:PACKAGE_VERSION."
+          }
+          dotnet pack Compila.AspNetCore.Utils/Compila.AspNetCore.Utils.csproj --configuration Release --output "${{ env.NuGetDirectory }}" -p:Version=$env:PACKAGE_VERSION
+        }
+        else {
+          Write-Host "No tag: packing csproj version $csprojVersion"
+          dotnet pack Compila.AspNetCore.Utils/Compila.AspNetCore.Utils.csproj --configuration Release --output "${{ env.NuGetDirectory }}"
+        }
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     # Publish the NuGet package as an artifact, so they can be used in the following jobs
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v7
       with:
         name: nuget
         if-no-files-found: error
@@ -139,12 +146,12 @@ jobs:
     steps:
       # Install only the required .NET SDK version
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ needs.determine_framework.outputs.dotnet_version }}
 
       # Download the NuGet package created in the previous job
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: nuget
           path: ${{ env.NuGetDirectory }}
@@ -163,11 +170,11 @@ jobs:
     needs: [ determine_framework ]
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     # Install only the required .NET SDK version
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: ${{ needs.determine_framework.outputs.dotnet_version }}
 
@@ -181,24 +188,40 @@ jobs:
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
     needs: [ determine_framework, validate_nuget, run_test ]
+    permissions:
+      contents: read
+      id-token: write # Required for NuGet Trusted Publishing (GitHub OIDC token)
     steps:
       # Download the NuGet package created in the previous job
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: nuget
           path: ${{ env.NuGetDirectory }}
 
       # Install only the required .NET SDK version
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ needs.determine_framework.outputs.dotnet_version }}
+
+      # Trusted Publishing: exchange the GitHub OIDC token for a short-lived (1 hour) NuGet API key.
+      # Requires a Trusted Publishing policy on nuget.org for this repository and workflow file
+      # (publish-nugetorg.yml), and the NUGET_USER secret with the nuget.org profile name (not the email).
+      # https://learn.microsoft.com/nuget/nuget-org/trusted-publishing
+      - name: NuGet login (OIDC)
+        uses: NuGet/login@v1
+        id: nuget_login
+        with:
+          user: ${{ secrets.NUGET_USER }}
 
       # Publish all NuGet packages to NuGet.org
       # Use --skip-duplicate to prevent errors if a package with the same version already exists.
       # If you retry a failed workflow, already published packages will be skipped without error.
       - name: Publish NuGet package
+        env:
+          NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
         run: |
           foreach($file in (Get-ChildItem "${{ env.NuGetDirectory }}" -Recurse -Include *.nupkg)) {
-              dotnet nuget push $file --api-key "${{ secrets.NUGET_APIKEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+              dotnet nuget push $file --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

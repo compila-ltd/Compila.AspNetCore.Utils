@@ -10,22 +10,31 @@ namespace Compila.AspNetCore.Utils.Infrastructure.Persistence
 
         protected BaseRepositoryManager(DbContext dbContext)
         {
+            ArgumentNullException.ThrowIfNull(dbContext);
             _dbContext = dbContext;
         }
 
-        void UpdateTrackedEntities()
+        /// <summary>
+        /// Sets <see cref="TrackingEntity.CreatedAt"/> on added entities and <see cref="TrackingEntity.UpdatedAt"/>
+        /// on added and modified entities (Unix time in milliseconds, UTC). <see cref="TrackingEntity.CreatedAt"/>
+        /// is never overwritten on updates, even for detached entities attached with <c>Update</c>.
+        /// </summary>
+        protected virtual void UpdateTrackedEntities()
         {
-            var entries = _dbContext.ChangeTracker.Entries()
-                .Where(e => e.State == EntityState.Added || e.State == EntityState.Modified);
-            foreach (var entry in entries)
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+            foreach (var entry in _dbContext.ChangeTracker.Entries<TrackingEntity>())
             {
-                if (entry.Entity is TrackingEntity entity)
+                switch (entry.State)
                 {
-                    if (entry.State == EntityState.Added)
-                    {
-                        entity.CreatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds();
-                    }
-                    entity.UpdatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+                    case EntityState.Added:
+                        entry.Entity.CreatedAt = now;
+                        entry.Entity.UpdatedAt = now;
+                        break;
+                    case EntityState.Modified:
+                        entry.Entity.UpdatedAt = now;
+                        entry.Property(e => e.CreatedAt).IsModified = false;
+                        break;
                 }
             }
         }
@@ -34,14 +43,14 @@ namespace Compila.AspNetCore.Utils.Infrastructure.Persistence
         {
             UpdateTrackedEntities();
 
-            _dbContext.SaveChangesAsync();
+            _dbContext.SaveChanges();
         }
 
-        public async Task SaveChangesAsync()
+        public virtual async Task SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             UpdateTrackedEntities();
 
-            await _dbContext.SaveChangesAsync();
+            await _dbContext.SaveChangesAsync(cancellationToken);
         }
     }
 }

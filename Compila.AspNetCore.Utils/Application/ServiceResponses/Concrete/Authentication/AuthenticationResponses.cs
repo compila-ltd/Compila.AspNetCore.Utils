@@ -1,6 +1,4 @@
-﻿using System.Net.Mail;
-
-using Compila.Net.Utils.Errors;
+﻿using Compila.Net.Utils.Errors;
 using Compila.Net.Utils.Errors.ErrorCodes.Authentication;
 
 namespace Compila.AspNetCore.Utils.Application.ServiceResponses.Concrete.Authentication
@@ -47,8 +45,8 @@ namespace Compila.AspNetCore.Utils.Application.ServiceResponses.Concrete.Authent
 
     public class SystemErrorConfirmingEmailResponse : ServiceInternalServerError
     {
-        public SystemErrorConfirmingEmailResponse() : base($"An error ocurred confirming email address.") { }
-        public SystemErrorConfirmingEmailResponse(string emailAddress) : base($"An error ocurred confirming email address {emailAddress}.") { }
+        public SystemErrorConfirmingEmailResponse() : base($"An error occurred confirming email address.") { }
+        public SystemErrorConfirmingEmailResponse(string emailAddress) : base($"An error occurred confirming email address {emailAddress}.") { }
     }
 
     public class ErrorConfirmingEmailResponse : ServiceBadRequestResponseWithErrorCode
@@ -72,7 +70,7 @@ namespace Compila.AspNetCore.Utils.Application.ServiceResponses.Concrete.Authent
 
     public class UserNotFoundResponse : ServiceNotFoundResponse
     {
-        public UserNotFoundResponse() : base("User does not exists.") { }
+        public UserNotFoundResponse() : base("User does not exist.") { }
         public UserNotFoundResponse(Guid userId) : base($"User with Id {userId} not found.") { }
         public UserNotFoundResponse(string userName) : base($"User with username {userName} not found.") { }
     }
@@ -82,7 +80,7 @@ namespace Compila.AspNetCore.Utils.Application.ServiceResponses.Concrete.Authent
 
     public class InvalidTokenResponse : ServiceBadRequestResponse
     {
-        public InvalidTokenResponse() : base("Token does not exists.") { }
+        public InvalidTokenResponse() : base("Token does not exist.") { }
     }
 
     public class ErrorGeneratingTokenResponse : ServiceInternalServerError

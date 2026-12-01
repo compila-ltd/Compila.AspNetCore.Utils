@@ -2,41 +2,56 @@
 
 namespace Compila.AspNetCore.Utils.Infrastructure.RabbitMQ
 {
-    public class RabbitMQConnection
+    public sealed class RabbitMQConnection : IRabbitMQConnection, IDisposable, IAsyncDisposable
     {
-        private IConnection? _connection;
-        private readonly RabbitMQOptions _options;
+        public IConnection Connection { get; }
 
-        public IConnection Connection => _connection!;
-
+        /// <summary>
+        /// Connects synchronously. Prefer <see cref="CreateAsync(RabbitMQOptions, CancellationToken)"/>.
+        /// </summary>
         public RabbitMQConnection(RabbitMQOptions options)
+            : this(CreateConnectionAsync(options, CancellationToken.None).GetAwaiter().GetResult())
         {
-            _options = options;
-
-            InitializeConnection().Wait();
         }
-        private async Task InitializeConnection()
+
+        private RabbitMQConnection(IConnection connection) => Connection = connection;
+
+        public static async Task<RabbitMQConnection> CreateAsync(RabbitMQOptions options, CancellationToken cancellationToken = default) =>
+            new(await CreateConnectionAsync(options, cancellationToken).ConfigureAwait(false));
+
+        internal static ConnectionFactory CreateConnectionFactory(RabbitMQOptions options)
         {
+            ArgumentNullException.ThrowIfNull(options);
+            ArgumentException.ThrowIfNullOrWhiteSpace(options.HostName, $"{nameof(options)}.{nameof(options.HostName)}");
+
             var factory = new ConnectionFactory
             {
-                HostName = _options.HostName ?? "",
+                HostName = options.HostName,
             };
 
-            if (!string.IsNullOrEmpty(_options.UserName))
-            {
-                factory.UserName = _options.UserName;
-            }
+            if (options.Port is int port)
+                factory.Port = port;
 
-            if (!string.IsNullOrEmpty(_options.Password))
-            {
-                factory.Password = _options.Password;
-            }
+            if (!string.IsNullOrEmpty(options.VirtualHost))
+                factory.VirtualHost = options.VirtualHost;
 
-            _connection = await factory.CreateConnectionAsync();
+            if (!string.IsNullOrEmpty(options.UserName))
+                factory.UserName = options.UserName;
+
+            if (!string.IsNullOrEmpty(options.Password))
+                factory.Password = options.Password;
+
+            if (!string.IsNullOrEmpty(options.ClientProvidedName))
+                factory.ClientProvidedName = options.ClientProvidedName;
+
+            return factory;
         }
-        public void Dispose()
-        {
-            _connection?.Dispose();
-        }
+
+        private static Task<IConnection> CreateConnectionAsync(RabbitMQOptions options, CancellationToken cancellationToken) =>
+            CreateConnectionFactory(options).CreateConnectionAsync(cancellationToken);
+
+        public void Dispose() => Connection.Dispose();
+
+        public ValueTask DisposeAsync() => Connection.DisposeAsync();
     }
 }

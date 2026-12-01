@@ -2,6 +2,6 @@
 {
     public interface IEventBus
     {
-        Task PublishAsync(BaseEvent @event);
+        Task PublishAsync(BaseEvent @event, CancellationToken cancellationToken = default);
     }
 }

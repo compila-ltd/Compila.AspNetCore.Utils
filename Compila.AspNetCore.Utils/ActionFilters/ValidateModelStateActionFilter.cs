@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace Compila.AspNetCore.Utils.ActionFilters
@@ -18,7 +19,7 @@ namespace Compila.AspNetCore.Utils.ActionFilters
 
 				context.Result = new JsonResult(messageResult)
 				{
-					StatusCode = 400
+					StatusCode = StatusCodes.Status400BadRequest
 				};
 			}
 			else

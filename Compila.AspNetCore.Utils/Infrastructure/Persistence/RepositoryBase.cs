@@ -12,25 +12,20 @@ namespace Compila.AspNetCore.Utils.Infrastructure.Persistence
 
         protected RepositoryBase(DbContext dbContext)
         {
+            ArgumentNullException.ThrowIfNull(dbContext);
             _dbContext = dbContext;
         }
 
-        public IQueryable<T> FindAll(bool trackChanges = false) =>
-            !trackChanges ?
-            _dbContext.Set<T>()
-            .AsNoTracking() :
-            _dbContext.Set<T>();
+        protected DbSet<T> EntitySet => _dbContext.Set<T>();
 
-        public IQueryable<T> FindByCondition(Expression<Func<T, bool>> expression, bool trackChanges = false) =>
-            !trackChanges ?
-            _dbContext.Set<T>()
-            .Where(expression)
-            .AsNoTracking() :
-            _dbContext.Set<T>()
-            .Where(expression);
+        public virtual IQueryable<T> FindAll(bool trackChanges = false) =>
+            trackChanges ? EntitySet : EntitySet.AsNoTracking();
 
-        public void Create(T entity) => _dbContext.Set<T>().Add(entity);
-        public void Update(T entity) => _dbContext.Set<T>().Update(entity);
-        public void Delete(T entity) => _dbContext.Set<T>().Remove(entity);
+        public virtual IQueryable<T> FindByCondition(Expression<Func<T, bool>> expression, bool trackChanges = false) =>
+            FindAll(trackChanges).Where(expression);
+
+        public virtual void Create(T entity) => EntitySet.Add(entity);
+        public virtual void Update(T entity) => EntitySet.Update(entity);
+        public virtual void Delete(T entity) => EntitySet.Remove(entity);
     }
 }

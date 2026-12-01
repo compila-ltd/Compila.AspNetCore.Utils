@@ -3,6 +3,6 @@
     public interface IBaseRepositoryManager
     {
         void SaveChanges();
-        Task SaveChangesAsync();
+        Task SaveChangesAsync(CancellationToken cancellationToken = default);
     }
 }

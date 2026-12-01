@@ -8,24 +8,30 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="DotNet.ReproducibleBuilds" Version="2.0.2">
+		<!-- ASP.NET Core shared framework (MVC, middleware, authentication) matching the target framework -->
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="Compila.AspNetCore.Utils.Tests" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="DotNet.ReproducibleBuilds" Version="2.0.5">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
-		<PackageReference Include="Compila.Net.Utils" Version="1.10.1" />
-		<PackageReference Include="FluentValidation" Version="12.1.1" />
-		<PackageReference Include="Microsoft.AspNetCore.Mvc.Formatters.Json" Version="2.3.9" />
+		<PackageReference Include="Compila.Net.Utils" Version="1.10.2" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.7" />
-		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-		<PackageReference Include="RabbitMQ.Client" Version="7.2.1" />
+		<PackageReference Include="RabbitMQ.Client" Version="7.3.0" />
 	</ItemGroup>
-	
+
 	<PropertyGroup>
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
 
 		<!-- If all members are not documented, you can disable the compiler warnings -->
 		<NoWarn>$(NoWarn);CS1591</NoWarn>
-		
+
 		<!--No warnings for primary contructors -->
 		<NoWarn>$(NoWarn);IDE0290</NoWarn>
 	</PropertyGroup>
@@ -34,11 +40,11 @@
 		<RepositoryUrl>https://github.com/compila-ltd/Compila.AspNetCore.Utils</RepositoryUrl>
 		<RepositoryBranch>master</RepositoryBranch>
 		<PackageId>Compila.AspNetCore.Utils</PackageId>
-		<Version>1.10.0</Version>
+		<Version>1.10.1</Version>
 		<Authors>Eyonys Gonzalez Marcaida</Authors>
 		<Company>Compila</Company>
-		<PackageDescription>Utils for Compila development projects targeting Net10.</PackageDescription>
-		<PackageTags>http, rest, api</PackageTags>
+		<PackageDescription>ASP.NET Core utils for Compila development projects targeting Net10.</PackageDescription>
+		<PackageTags>aspnetcore, efcore, rabbitmq, http, rest, api</PackageTags>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 	</PropertyGroup>
 	<PropertyGroup>
